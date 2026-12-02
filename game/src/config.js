@@ -44,6 +44,34 @@ export const SCORE = {
   waveClearBonus: 250,
 };
 
+// Golden elites: rare tougher variants of the regular kinds. They are
+// worth chasing — quadruple score and a guaranteed pickup — and the
+// gold ring makes them readable in a crowd.
+export const ELITE = {
+  chance: 0.09, // per spawn, wardens and mites excluded
+  hpMul: 3,
+  radiusMul: 1.25,
+  scoreMul: 4,
+  speedMul: 0.92,
+  color: '#ffd166',
+};
+
+// Kill streaks and the Bloom Surge they charge: chain kills without a
+// 2.5 s gap to climb the callouts, and every 25 kills the surge fires
+// — four seconds of double-rate fire that also pulls pickups in.
+export const STREAK = {
+  window: 2.5, // seconds between kills before the streak resets
+  callouts: [
+    { at: 10, label: 'SPORE STREAK', bonus: 100 },
+    { at: 20, label: 'BLOOM RAMPAGE', bonus: 250 },
+    { at: 35, label: 'VOID ONSLAUGHT', bonus: 500 },
+    { at: 50, label: 'UNSTOPPABLE BLOOM', bonus: 1000 },
+  ],
+  surgeKills: 25,
+  surgeTime: 4,
+  surgeMagnetRadius: 190,
+};
+
 export const PICKUPS = {
   dropChance: 0.16, // per kill, when no pickup is already falling
   fallSpeed: 46,

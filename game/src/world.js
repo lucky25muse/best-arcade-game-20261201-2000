@@ -3,7 +3,7 @@
 // that name their cause. Rendering and sound read this state; they
 // never change it.
 
-import { FIELD, PICKUPS, SCORE } from './config.js';
+import { FIELD, PICKUPS, SCORE, STREAK } from './config.js';
 import { bulwarkBlocks, onEnemyDeath, spawnEnemy, updateEnemy } from './enemies.js';
 import { makeParticles } from './particles.js';
 import { makePlayer, resetPlayerForRespawn, updatePlayer } from './player.js';
@@ -47,6 +47,11 @@ export function createWorld(seed) {
     comboProgress: 0,
     comboT: 0,
     kills: 0,
+    streak: 0,
+    streakT: 0,
+    bestStreak: 0,
+    surgeT: 0,
+    killsSinceSurge: 0,
     wave: 0,
     waveState: 'banner',
     bannerT: 0,
@@ -74,6 +79,11 @@ export function createWorld(seed) {
     world.comboProgress = 0;
     world.comboT = 0;
     world.kills = 0;
+    world.streak = 0;
+    world.streakT = 0;
+    world.bestStreak = 0;
+    world.surgeT = 0;
+    world.killsSinceSurge = 0;
     world.wave = 0;
     world.time = 0;
     world.over = false;
@@ -115,6 +125,13 @@ export function createWorld(seed) {
         world.comboT = SCORE.comboWindow * 0.55;
       }
     }
+
+    // Streak decay and the surge clock.
+    if (world.streak > 0) {
+      world.streakT -= dt;
+      if (world.streakT <= 0) world.streak = 0;
+    }
+    if (world.surgeT > 0) world.surgeT = Math.max(0, world.surgeT - dt);
 
     // Wave flow.
     if (world.waveState === 'banner') {
@@ -180,13 +197,13 @@ function updateSpawning(world, dt) {
   }
   if (world.waveState !== 'fight') return;
   world.spawnT -= dt;
-  const aliveCap = 7 + world.wave;
+  const aliveCap = 9 + world.wave;
   if (world.spawnT <= 0 && world.spawnQueue.length > 0 && world.enemies.length + world.markers.length < aliveCap) {
     if (world.burstLeft > 0) {
       world.burstLeft -= 1;
       world.spawnT = 0.12;
     } else {
-      world.spawnT = Math.max(0.26, 0.7 - world.wave * 0.035);
+      world.spawnT = Math.max(0.22, 0.66 - world.wave * 0.035);
     }
     const kind = world.spawnQueue.shift();
     const at = spawnPoint(world);
@@ -216,11 +233,22 @@ function stepBullets(world, dt) {
 }
 
 function stepPickups(world, dt) {
+  const p = world.player;
   for (let i = world.pickups.length - 1; i >= 0; i -= 1) {
     const pk = world.pickups[i];
     pk.age += dt;
     pk.y += PICKUPS.fallSpeed * dt;
     pk.x += Math.sin(pk.age * 2.2) * 14 * dt;
+    // During a Bloom Surge, pickups stream toward the ship.
+    if (world.surgeT > 0 && p.alive) {
+      const dx = p.x - pk.x;
+      const dy = p.y - pk.y;
+      const d = Math.hypot(dx, dy) || 1;
+      if (d < STREAK.surgeMagnetRadius) {
+        pk.x += (dx / d) * 300 * dt;
+        pk.y += (dy / d) * 300 * dt;
+      }
+    }
     if (pk.age > PICKUPS.life || pk.y > FIELD.height + 16) world.pickups.splice(i, 1);
   }
 }
@@ -251,19 +279,49 @@ function killEnemy(world, e, index) {
   world.enemies.splice(index, 1);
   world.kills += 1;
   const big = e.kind === 'bulwark' || e.kind === 'warden';
-  world.particles.burst(world.rng, e.x, e.y, e.color, big ? 42 : 16, big ? 260 : 190, 0.65, 3.4);
-  world.particles.addShake(big ? 7 : 2.2);
+  world.particles.burst(world.rng, e.x, e.y, e.elite ? '#ffd166' : e.color, big ? 42 : e.elite ? 30 : 16, big ? 260 : 190, 0.65, 3.4);
+  world.particles.addShake(big ? 7 : e.elite ? 3.6 : 2.2);
   if (big) world.hitStop = 0.045;
   world.events.push(big ? 'explosionBig' : 'explosion');
   addScore(world, e.score, e.x, e.y - 14, null);
   bumpCombo(world, 1);
+  noteStreakKill(world, e);
   for (const mite of onEnemyDeath(e, world)) world.enemies.push(mite);
   if (e.kind === 'warden') {
     world.boss = null;
     dropPickup(world, e.x, e.y, 'life');
+  } else if (e.elite) {
+    // Elites always pay out: a guaranteed pickup, whatever is falling.
+    dropPickup(world, e.x, e.y, pick(world.rng, ['star', 'weapon', 'shield', 'star']));
+    world.particles.floatText(e.x, e.y - 30, 'ELITE DOWN', '#ffd166', true);
   } else if (world.pickups.length === 0 && world.rng() < PICKUPS.dropChance) {
     dropPickup(world, e.x, e.y, pick(world.rng, PICKUPS.kinds));
   }
+}
+
+// Chain kills to climb the callouts; every surgeKills kills the Bloom
+// Surge fires — double-rate fire that pulls pickups in (player.js and
+// stepPickups read world.surgeT).
+function noteStreakKill(world, e) {
+  world.streak += 1;
+  world.streakT = STREAK.window;
+  world.bestStreak = Math.max(world.bestStreak, world.streak);
+  for (const callout of STREAK.callouts) {
+    if (world.streak === callout.at) {
+      addScore(world, callout.bonus, world.player.x, world.player.y - 44, callout.label);
+      world.events.push('streak');
+      world.particles.addShake(3);
+    }
+  }
+  world.killsSinceSurge += 1;
+  if (world.killsSinceSurge >= STREAK.surgeKills) {
+    world.killsSinceSurge = 0;
+    world.surgeT = STREAK.surgeTime;
+    world.particles.floatText(world.player.x, world.player.y - 58, 'BLOOM SURGE', '#5cffc0', true);
+    world.particles.burst(world.rng, world.player.x, world.player.y, '#5cffc0', 26, 240, 0.6, 3);
+    world.events.push('surge');
+  }
+  void e;
 }
 
 function dropPickup(world, x, y, kind) {
@@ -285,6 +343,9 @@ function hitPlayer(world, cause) {
   world.combo = 1;
   world.comboProgress = 0;
   world.comboT = 0;
+  world.streak = 0;
+  world.streakT = 0;
+  world.surgeT = 0;
   world.particles.burst(world.rng, p.x, p.y, '#5cffc0', 38, 280, 0.8, 3.6);
   world.particles.addShake(11);
   world.hitStop = 0.06;

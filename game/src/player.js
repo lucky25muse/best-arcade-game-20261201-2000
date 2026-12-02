@@ -87,10 +87,11 @@ export function updatePlayer(p, world, input, dt) {
   p.x = Math.max(p.radius, Math.min(FIELD.width - p.radius, p.x + p.vx * dt));
   p.y = Math.max(p.radius, Math.min(FIELD.height - p.radius, p.y + p.vy * dt));
 
-  // Fire.
+  // Fire. A Bloom Surge doubles the rate and widens the muzzle flash.
   if (input.fire && p.fireT <= 0) {
     const w = WEAPONS[p.weapon];
-    p.fireT = w.interval;
+    const surging = world.surgeT > 0;
+    p.fireT = surging ? w.interval / 2 : w.interval;
     for (const off of w.streams) {
       const a = p.angle + off;
       world.bullets.push({
@@ -104,6 +105,6 @@ export function updatePlayer(p, world, input, dt) {
       });
     }
     world.events.push('shoot');
-    world.particles.burst(world.rng, p.x + Math.cos(p.angle) * 16, p.y + Math.sin(p.angle) * 16, '#fff3b0', 2, 60, 0.12, 2);
+    world.particles.burst(world.rng, p.x + Math.cos(p.angle) * 16, p.y + Math.sin(p.angle) * 16, surging ? '#5cffc0' : '#fff3b0', surging ? 4 : 2, 60, 0.12, 2);
   }
 }

@@ -106,33 +106,50 @@ function runScene(world, seconds, careless, until) {
   }
 }
 
-/** How much is happening on screen: nearby enemies and variety count most. */
+/** How much is happening on screen: a swarm around the ship, variety,
+ *  explosions mid-burst and a live streak or surge count most — the
+ *  frame should read as the game's peak, not its lull. */
 function frameDensity(world) {
   const p = world.player;
   let score = 0;
   const kinds = new Set();
+  let near = 0;
   for (const e of world.enemies) {
     const d = Math.hypot(e.x - p.x, e.y - p.y);
-    score += d < 340 ? 4 : 1;
+    score += d < 340 ? 5 : d < 520 ? 2 : 0.5;
+    if (d < 340) near += 1;
+    if (e.elite) score += 4;
     kinds.add(e.kind);
   }
-  score += kinds.size * 3;
-  score += world.enemyBullets.length * 0.35;
-  score += world.bullets.length * 0.15;
-  score += world.particles.sparks.length * 0.05;
+  score += near * 1.5;
+  score += kinds.size * 3.5;
+  // Keep the HUD readable: an enemy parked over the score/combo block
+  // or the corner readouts spoils the frame however dense it is.
+  for (const e of world.enemies) {
+    if (e.y < 150 && e.x > 340 && e.x < 620) score -= 16;
+    if (e.y < 84 && (e.x < 180 || e.x > FIELD.width - 180)) score -= 5;
+  }
+  score += world.enemyBullets.length * 0.4;
+  score += world.bullets.length * 0.2;
+  score += world.particles.sparks.length * 0.14;
+  score += world.particles.texts.length * 1.2;
   score += world.pickups.length * 4;
+  score += world.markers.length * 1.5;
   if (world.combo >= 4) score += 3;
+  if (world.streak >= 10) score += 4;
+  if (world.surgeT > 0) score += 5;
   return score;
 }
 
 /**
  * Play the scene twice: once to find the densest frame in the window,
- * once to stop on it. Deterministic, so the second run lands on the
- * same frame the first one measured.
+ * once to stop on it. The replay counts steps, not seconds — hit-stop
+ * pauses world.time, so a time-based replay lands on a different
+ * frame than the one measured. Step counts replay exactly.
  */
 function runToBestFrame(world, fromSec, toSec) {
   const input = makeInput();
-  let bestT = fromSec;
+  let bestStep = Math.floor(fromSec / STEP);
   let bestScore = -1;
   const steps = Math.floor(toSec / STEP);
   for (let i = 0; i < steps; i += 1) {
@@ -140,30 +157,46 @@ function runToBestFrame(world, fromSec, toSec) {
     if (world.step(STEP, input) === 1) break;
     const p = world.player;
     const framed = p.x > 90 && p.x < FIELD.width - 90 && p.y > 90 && p.y < FIELD.height - 90;
-    if (world.time >= fromSec && i % 3 === 0 && world.boss === null && world.enemies.length >= 4 && framed) {
+    const hudSparks = world.particles.sparks.filter((s) => s.y < 150 && s.x > 340 && s.x < 620).length;
+    const hudClear = !world.enemies.some((e) => e.y < 150 && e.x > 340 && e.x < 620) && hudSparks < 8;
+    if (world.time >= fromSec && i % 2 === 0 && world.boss === null && world.enemies.length >= 6 && framed && hudClear) {
       const s = frameDensity(world);
-      if (s > bestScore) { bestScore = s; bestT = world.time; }
+      if (s > bestScore) { bestScore = s; bestStep = i + 1; }
     }
   }
   world.reset();
-  runScene(world, bestT, false, null);
+  const replay = makeInput();
+  for (let i = 0; i < bestStep; i += 1) {
+    autopilot(world, replay, false);
+    if (world.step(STEP, replay) === 1) break;
+  }
 }
 
 /** Stage the named scene in `world`; returns the screen to draw and the best score to show. */
 export function stageShot(name, world) {
   world.reset();
   if (name === 'play') {
-    runToBestFrame(world, 14, 90);
+    runToBestFrame(world, 16, 150);
     return { screen: SCREEN_PLAY, best: world.score };
   }
   if (name === 'boss') {
     // Play through waves 1-4 for real, then hold on the Warden fight
-    // once its bullet patterns are up and it has taken damage.
-    runScene(world, 200, false, (w) => w.boss !== null && w.boss.hp < w.boss.maxHp * 0.9 && w.enemyBullets.length >= 20);
+    // once its bullet patterns are up, it has taken damage, and both
+    // ship and Warden sit inside the frame with room to read.
+    runScene(world, 240, false, (w) => {
+      if (w.boss === null || w.boss.hp >= w.boss.maxHp * 0.9 || w.enemyBullets.length < 20) return false;
+      const p = w.player;
+      const b = w.boss;
+      return p.x > 130 && p.x < FIELD.width - 130 && p.y > 150 && p.y < FIELD.height - 90
+        && b.x > 70 && b.x < FIELD.width - 70 && b.y > 90 && b.y < FIELD.height - 70;
+    });
     return { screen: SCREEN_PLAY, best: world.score };
   }
   if (name === 'end') {
-    runScene(world, 420, true, null);
+    // The careless pilot dies for real; give the denser late waves
+    // time to finish it so the screen shows a true final score and
+    // the cause that caught it.
+    runScene(world, 900, true, (w) => w.over);
     return { screen: SCREEN_OVER, best: world.score };
   }
   // start: a few seconds of attract-mode play behind the title panel.

@@ -20,12 +20,31 @@ const STARS = [];
   }
 }
 
+// Slow nebula blooms behind the grid: three drifting radial washes in
+// the garden's violet, teal and rose, so the void reads as a place
+// rather than a blank.
+const NEBULAE = [
+  { x: 0.22, y: 0.3, r: 300, color: 'rgba(124, 58, 237, 0.16)', drift: 9 },
+  { x: 0.78, y: 0.62, r: 340, color: 'rgba(13, 148, 136, 0.12)', drift: -7 },
+  { x: 0.55, y: 0.85, r: 260, color: 'rgba(219, 39, 119, 0.10)', drift: 6 },
+];
+
 function drawBackground(ctx, time) {
   const grad = ctx.createRadialGradient(FIELD.width / 2, FIELD.height * 0.42, 60, FIELD.width / 2, FIELD.height / 2, 640);
   grad.addColorStop(0, COLORS.bgGlow);
   grad.addColorStop(1, COLORS.bgDeep);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+
+  for (const neb of NEBULAE) {
+    const nx = neb.x * FIELD.width + Math.sin(time * 0.05 + neb.drift) * 26;
+    const ny = neb.y * FIELD.height + Math.cos(time * 0.04 + neb.drift) * 18;
+    const ng = ctx.createRadialGradient(nx, ny, 10, nx, ny, neb.r);
+    ng.addColorStop(0, neb.color);
+    ng.addColorStop(1, 'rgba(7, 3, 18, 0)');
+    ctx.fillStyle = ng;
+    ctx.fillRect(nx - neb.r, ny - neb.r, neb.r * 2, neb.r * 2);
+  }
 
   ctx.strokeStyle = COLORS.grid;
   ctx.lineWidth = 1;
@@ -189,6 +208,25 @@ function drawEnemy(ctx, e, world, time) {
     ctx.beginPath(); ctx.arc(0, 0, 8 + Math.sin(time * 6) * 1.4, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
+
+  // Golden elites wear a pulsing gold ring and a crown pip, so the
+  // quadruple-score target reads at a glance in a swarm.
+  if (e.elite) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.strokeStyle = `rgba(255, 209, 102, ${0.75 + 0.25 * Math.sin(time * 7)})`;
+    ctx.lineWidth = 2.4;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, e.radius + 5, time * 1.6, time * 1.6 + Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#ffd166';
+    ctx.beginPath();
+    ctx.arc(0, -e.radius - 9, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 function drawBullets(ctx, world) {
@@ -319,6 +357,27 @@ function drawHud(ctx, world) {
     ctx.fillRect(FIELD.width / 2 - w / 2, 80, w * Math.max(0, Math.min(1, world.comboT / 3)), 4);
   }
 
+  // Kill streak, and the surge meter charging toward the next Bloom
+  // Surge (or draining while one runs).
+  if (world.streak >= 5) {
+    ctx.fillStyle = '#ff9f43';
+    ctx.font = '800 14px "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`STREAK ${world.streak}`, FIELD.width / 2, 100);
+  }
+  {
+    const w = 120;
+    const surging = world.surgeT > 0;
+    ctx.fillStyle = 'rgba(92, 255, 192, 0.22)';
+    ctx.fillRect(FIELD.width / 2 - w / 2, 106, w, 4);
+    ctx.fillStyle = '#5cffc0';
+    const frac = surging ? world.surgeT / 4 : world.killsSinceSurge / 25;
+    ctx.fillRect(FIELD.width / 2 - w / 2, 106, w * Math.max(0, Math.min(1, frac)), 4);
+    if (surging) {
+      ctx.font = '800 13px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('BLOOM SURGE', FIELD.width / 2, 126);
+    }
+  }
+
   // Wave, top-left.
   ctx.textAlign = 'left';
   ctx.fillStyle = COLORS.dim;
@@ -359,17 +418,17 @@ function drawHud(ctx, world) {
   ctx.fillStyle = COLORS.dim;
   ctx.fillText(WEAPONS[p.weapon].name, FIELD.width - 18, FIELD.height - 14);
 
-  // Boss bar.
+  // Boss bar, below the surge meter.
   if (world.boss && world.boss.hp > 0) {
     const w = 380;
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ff8fab';
     ctx.font = '800 13px "Segoe UI", Arial, sans-serif';
-    ctx.fillText('BLOOM WARDEN', FIELD.width / 2, 104);
+    ctx.fillText('BLOOM WARDEN', FIELD.width / 2, 136);
     ctx.fillStyle = 'rgba(255, 93, 115, 0.25)';
-    ctx.fillRect(FIELD.width / 2 - w / 2, 110, w, 7);
+    ctx.fillRect(FIELD.width / 2 - w / 2, 142, w, 7);
     ctx.fillStyle = '#ff5d73';
-    ctx.fillRect(FIELD.width / 2 - w / 2, 110, w * Math.max(0, world.boss.hp / world.boss.maxHp), 7);
+    ctx.fillRect(FIELD.width / 2 - w / 2, 142, w * Math.max(0, world.boss.hp / world.boss.maxHp), 7);
   }
 
   // Wave banner.
@@ -442,17 +501,18 @@ function drawTitle(ctx, time, best) {
   ctx.fillStyle = COLORS.dim;
   ctx.font = '600 13px "Segoe UI", Arial, sans-serif';
   ctx.fillText('Graze bullets to grow your combo · Dash through danger · Every 5th wave, the Warden', FIELD.width / 2, y + 318);
+  ctx.fillText('Gold-ringed elites pay quadruple · Chain 25 kills to trigger a Bloom Surge', FIELD.width / 2, y + 338);
 
   ctx.save();
   ctx.globalAlpha = 0.7 + 0.3 * Math.sin(time * 4);
   ctx.fillStyle = COLORS.gold;
   ctx.font = '800 21px "Segoe UI", Arial, sans-serif';
-  ctx.fillText('PRESS ENTER OR CLICK TO START', FIELD.width / 2, y + 356);
+  ctx.fillText('PRESS ENTER OR CLICK TO START', FIELD.width / 2, y + 368);
   ctx.restore();
   if (best > 0) {
     ctx.fillStyle = COLORS.dim;
     ctx.font = '600 13px "Segoe UI", Arial, sans-serif';
-    ctx.fillText(`BEST ${best}`, FIELD.width / 2, y + 380);
+    ctx.fillText(`BEST ${best}`, FIELD.width / 2, y + 394);
   }
 }
 
@@ -475,7 +535,8 @@ function drawGameOver(ctx, world, best) {
 
   ctx.fillStyle = COLORS.dim;
   ctx.font = '600 15px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(`WAVE REACHED ${world.wave}   ·   KILLS ${world.kills}   ·   BEST ${best}`, FIELD.width / 2, y + 228);
+  ctx.fillText(`WAVE REACHED ${world.wave}   ·   KILLS ${world.kills}   ·   BEST STREAK ${world.bestStreak}`, FIELD.width / 2, y + 228);
+  ctx.fillText(`BEST ${best}`, FIELD.width / 2, y + 252);
 
   ctx.fillStyle = COLORS.gold;
   ctx.font = '800 19px "Segoe UI", Arial, sans-serif';

@@ -4,22 +4,27 @@
 // frontal fire and answer with bursts, and the Bloom Warden anchors
 // every fifth wave.
 
-import { ENEMIES, FIELD } from './config.js';
+import { ELITE, ENEMIES, FIELD } from './config.js';
 import { range } from './rng.js';
 
 let nextId = 1;
 
 export function spawnEnemy(kind, x, y, rng) {
   const base = ENEMIES[kind];
+  // Golden elites: a tougher, richer variant of a regular kind. The
+  // warden is already the event and mites are splitter debris, so
+  // neither rolls for elite.
+  const elite = kind !== 'warden' && kind !== 'mite' && rng() < ELITE.chance;
   return {
     id: nextId++,
     kind,
+    elite,
     x, y,
     vx: 0, vy: 0,
-    hp: base.hp,
-    maxHp: base.hp,
-    radius: base.radius,
-    score: base.score,
+    hp: elite ? base.hp * ELITE.hpMul : base.hp,
+    maxHp: elite ? base.hp * ELITE.hpMul : base.hp,
+    radius: elite ? Math.round(base.radius * ELITE.radiusMul) : base.radius,
+    score: elite ? base.score * ELITE.scoreMul : base.score,
     color: base.color,
     age: 0,
     phase: rng() * Math.PI * 2,
@@ -192,17 +197,18 @@ export function updateEnemy(e, world, dt) {
   e.age += dt;
   e.flash = Math.max(0, e.flash - dt * 9);
   UPDATERS[e.kind](e, world, dt);
+  if (e.elite) { e.vx *= ELITE.speedMul; e.vy *= ELITE.speedMul; }
   e.x += e.vx * dt;
   e.y += e.vy * dt;
   e.x = Math.max(e.radius, Math.min(FIELD.width - e.radius, e.x));
   e.y = Math.max(e.radius, Math.min(FIELD.height - e.radius, e.y));
 }
 
-/** Death side effects: splitters burst into mites; returns spawned enemies. */
+/** Death side effects: splitters burst into mites (elites into three); returns spawned enemies. */
 export function onEnemyDeath(e, world) {
   if (e.kind !== 'splitter') return [];
   const mites = [];
-  for (let i = 0; i < 2; i += 1) {
+  for (let i = 0; i < (e.elite ? 3 : 2); i += 1) {
     const a = world.rng() * Math.PI * 2;
     const mite = spawnEnemy('mite', e.x + Math.cos(a) * 10, e.y + Math.sin(a) * 10, world.rng);
     mite.vx = Math.cos(a) * 130;

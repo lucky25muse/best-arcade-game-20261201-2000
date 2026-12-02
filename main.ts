@@ -8,10 +8,13 @@
 //
 // The game: a neon twin-stick arena shooter. Pilot a seed-ship against
 // waves of spore-drones — drifters, weavers, splitters, lancers,
-// bulwarks and a Bloom Warden every fifth wave. Graze enemy fire to
-// grow a combo multiplier, dash through danger, and chase weapon
-// pickups. Score at the top, lives in the corner, wave number, game
-// over with the final score.
+// bulwarks and a Bloom Warden every fifth wave, with gold-ringed
+// elites worth quadruple score and a guaranteed pickup. Graze enemy
+// fire to grow a combo multiplier, chain kills into streak callouts,
+// and every 25 kills a Bloom Surge doubles your fire rate and pulls
+// pickups in. Dash through danger, chase weapon pickups. Score at
+// the top, lives in the corner, wave number, game over with the
+// final score and best streak.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
